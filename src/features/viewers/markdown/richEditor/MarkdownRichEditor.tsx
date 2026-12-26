@@ -42,6 +42,7 @@ import { forwardDraftFocus, publishPreviewTop, type LiveMarkdown, useLiveMarkdow
 import { MarkdownFontZoomIndicator, useMarkdownFontZoomIndicator } from "../MarkdownFontZoomIndicator";
 import { headingLine, resolveLink } from "../render";
 import { syncBalancedTableColumns } from "../tableAutoBalance";
+import { useTableColumnResize } from "../tableColumnWidths";
 import {
   matchSourceBlocks,
   minimalTextDiff,
@@ -126,6 +127,7 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
   const shown = usePaneShown();
   const highlightSelection = useEditorPrefs().codeEditing.highlightSelection;
   const setPreviewHighlight = usePreviewHighlights();
+  const editorPaneRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const proseHostRef = useRef<HTMLDivElement>(null);
   const liveText = useLiveMarkdown((s) => s[path]?.text);
@@ -266,11 +268,22 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
         blockLinesRef.current = nextBlockLines;
         dirtyAnchorRef.current = true;
         syncToBackingEditorRef.current(nextMd);
+        syncTableColsRef.current();
         if (scrollRef.current) syncBalancedTableColumns(scrollRef.current);
       },
     },
     [extensions],
   );
+
+  const {
+    handleRef: tableColHandleRef,
+    handleProps: tableColHandleProps,
+    sync: syncTableCols,
+  } = useTableColumnResize(editorPaneRef, scrollRef, filePath, editor);
+  const syncTableColsRef = useRef(syncTableCols);
+  useLayoutEffect(() => {
+    syncTableColsRef.current = syncTableCols;
+  }, [syncTableCols]);
 
   useLayoutEffect(() => {
     const root = scrollRef.current;
@@ -319,11 +332,12 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
     try {
       editor.commands.setContent(next.doc, { emitUpdate: false });
       loadedRef.current = loadedSource(editor, next.layout);
+      syncTableCols();
       if (scrollRef.current) syncBalancedTableColumns(scrollRef.current);
     } finally {
       suppressEmitRef.current = false;
     }
-  }, [editor, liveText, findBackingEditor]);
+  }, [editor, liveText, findBackingEditor, syncTableCols]);
 
   const publishCurrentScroll = useCallback(() => {
     const root = scrollRef.current;
@@ -535,7 +549,7 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
     <RichEditorHostContext.Provider value={hostContext}>
       <div className={styles.root} style={surfaceStyle} data-markdown-rich-editor="">
         {editor && <RichToolbar editor={editor} readOnly={readOnly} />}
-        <div className={styles.editorPane}>
+        <div ref={editorPaneRef} className={styles.editorPane}>
           <div
             ref={scrollRef}
             className={clsx(styles.scroll, hideNativeScrollbar)}
@@ -549,6 +563,7 @@ export function MarkdownRichEditor({ path, filePath, tabId, draftView }: Markdow
               <EditorContent editor={editor} />
             </div>
           </div>
+          <div ref={tableColHandleRef} {...tableColHandleProps} />
           <Scrollbar target={scrollRef} />
           <MarkdownFontZoomIndicator indicator={zoomIndicator} />
         </div>
